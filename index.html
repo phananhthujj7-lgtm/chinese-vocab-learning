@@ -77,6 +77,7 @@ textarea{width:100%;display:block;resize:vertical;background:var(--panel);color:
 </div>
 <div id="stage"></div>
 <div class="wrap">
+<div class="bar" id="jump" hidden><span id="prog" class="sub"></span><button data-step="-100">⏮ Lùi 100</button><button data-step="100">Tới 100 ⏭</button></div>
 <div class="legend">Màu = thanh điệu: <b class="t1">ā thanh 1</b><b class="t2">á thanh 2</b><b class="t3">ǎ thanh 3</b><b class="t4">à thanh 4</b><b class="t0">a thanh nhẹ</b></div>
 <div id="card" aria-live="polite"></div>
 <p class="credit">Từ điển: <a href="https://github.com/ph0ngp/CVDICT">CVDICT</a> của Phong Phan, dựa trên CC-CEDICT, giấy phép <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> (đã đổi định dạng). Nghĩa dịch bằng AI nên có thể còn lỗi. Danh sách HSK 2.0: complete-hsk-vocabulary (MIT).</p>
@@ -156,33 +157,45 @@ function entry(h){
 }
 function list(){
   if(filter==='s')return found;
-  if(filter==='rand'||filter.startsWith('hsk')){
+  if(filter==='full'){
     if(!dict)return [];
-    if(!pool)pool=shuffle(filter==='rand'?[...dict.keys()].filter(h=>h.length<5):[...HSK[+filter[3]-1]]).slice(0,3000).map(entry).filter(Boolean);
+    if(!all){const first=[...level.keys()].filter(h=>dict.has(h));all=first.concat([...dict.keys()].filter(h=>!level.has(h)).sort((a,b)=>a.length-b.length))}
+    return all;
+  }
+  if(filter.startsWith('hsk')){
+    if(!dict)return [];
+    if(!pool)pool=shuffle([...HSK[+filter[3]-1]]).map(entry).filter(Boolean);
     return pool;
   }
   return words.filter(w=>filter==='all'?w.g!=='o':filter==='todo'?!known.has(w.h):w.g===filter);
 }
-let queue=[],next=0;
+let queue=[],next=0,all=null,start=0;
+function progress(o){
+  const i=(start+Math.max(0,next-o.t.children.length))%queue.length;store.set('pos',i);
+  $('prog').textContent=`Toàn bộ từ điển: đang ở từ ${(i+1).toLocaleString('vi-VN')} / ${queue.length.toLocaleString('vi-VN')}`;
+}
+const at=i=>{const w=queue[(start+i)%queue.length];return typeof w==='string'?entry(w):w};
 function fill(o){
   let width=o.t.scrollWidth,guard=0;
-  while(width-o.x<stage.clientWidth+300&&guard++<60){o.t.append(chip(queue[next++%queue.length]));width=o.t.scrollWidth}
+  while(width-o.x<stage.clientWidth+300&&guard++<60){o.t.append(chip(at(next++)));width=o.t.scrollWidth}
   const first=o.t.firstChild;
-  if(first&&o.x>first.offsetWidth+14&&!first.matches(':focus')){o.x-=first.offsetWidth+14;first.remove()}
+  if(first&&o.x>first.offsetWidth+14&&!first.matches(':focus')){o.x-=first.offsetWidth+14;first.remove();if(filter==='full')progress(o)}
 }
 function render(){
   stage.textContent='';tracks=[];queue=list();next=0;
+  start=filter==='full'&&queue.length?store.get('pos',0)%queue.length:0;
+  $('jump').hidden=!(filter==='full'&&queue.length);
   stage.classList.toggle('grid',still);
   stage.classList.toggle('nop',!showP);stage.classList.toggle('nov',!showV);
-  if(!queue.length){const need=!dict&&(filter==='rand'||filter.startsWith('hsk'));
+  if(!queue.length){const need=!dict&&(filter==='full'||filter.startsWith('hsk'));
     stage.append(el('div','empty',need?'Đang tải từ điển, chờ chút nhé…':filter==='o'?'Chưa lưu từ nào. Chạm vào một từ rồi bấm “Lưu vào Từ của tôi”.':filter==='s'?'Không tìm thấy từ nào.':'Bạn đã thuộc hết rồi. 太棒了！'));return}
-  if(still){queue.slice(0,60).forEach(w=>stage.append(chip(w)));return}
+  if(still){for(let i=0;i<Math.min(60,queue.length);i++)stage.append(chip(at(i)));return}
   const lane=el('div','lane'),t=el('div','track');lane.append(t);stage.append(lane);
   const o={t,x:0,f:1,hover:false};
   lane.onpointerenter=e=>{if(e.pointerType==='mouse')o.hover=true};lane.onpointerleave=()=>o.hover=false;
   lane.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible')){o.hover=true;lane.scrollLeft=0}});
   lane.addEventListener('focusout',()=>{o.hover=false;lane.scrollLeft=0});
-  tracks.push(o);fill(o);
+  tracks.push(o);fill(o);if(filter==='full')progress(o);
 }
 function say(text){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=.8;speechSynthesis.speak(u)}catch{}}
 function card(){
@@ -202,7 +215,7 @@ function card(){
 }
 function filters(){
   const f=$('filters');f.textContent='';
-  const items=[['all','Bài hôm nay'],['l','Bài 16–20'],['r','Bài 31–35'],...HSK.map((a,i)=>['hsk'+(i+1),'HSK '+(i+1)]),['rand','Cả từ điển'],['o',`Từ của tôi (${mine().length})`],['todo','Chưa thuộc']];
+  const items=[['all','Bài hôm nay'],['l','Bài 16–20'],['r','Bài 31–35'],...HSK.map((a,i)=>['hsk'+(i+1),'HSK '+(i+1)]),['full','Toàn bộ từ điển'],['o',`Từ của tôi (${mine().length})`],['todo','Chưa thuộc']];
   if(found.length)items.unshift(['s',`Kết quả tra (${found.length})`]);
   items.forEach(([id,n])=>{const b=el('button',null,n);b.setAttribute('aria-pressed',filter===id);
     b.onclick=()=>{filter=id;pool=null;filters();render()};f.append(b)});
@@ -211,6 +224,7 @@ $('play').onclick=e=>{paused=!paused;e.target.textContent=paused?'▶ Chạy ti�
 if(still){$('play').hidden=true;$('speed').parentElement.hidden=true}
 $('tp').onclick=e=>{showP=!showP;e.target.setAttribute('aria-pressed',showP);stage.classList.toggle('nop',!showP)};
 $('tv').onclick=e=>{showV=!showV;e.target.setAttribute('aria-pressed',showV);stage.classList.toggle('nov',!showV)};
+$('jump').onclick=e=>{const d=+e.target.dataset.step;if(!d)return;store.set('pos',(store.get('pos',0)+d+queue.length)%queue.length);render()};
 $('shuf').onclick=()=>{shuffle(words);shuffle(found);pool=null;render()};
 const mine=()=>words.filter(w=>w.g==='o');
 function saveOwn(ws){store.set('own',ws.map(w=>[w.h,w.p,w.v,w.e].map(x=>String(x).replace(/[|\n]+/g,' ')).join('|')).join('\n'));words=words.filter(w=>w.g!=='o').concat(ws)}
@@ -255,7 +269,7 @@ async function load(){
     for(const line of (await res.text()).split('\n')){const [h,p,v]=line.split('\t');if(!v)continue;m.has(h)?m.get(h).push([p,v]):m.set(h,[[p,v]])}
     if(!m.size)throw 0;
     dict=m;$('msg').textContent=`Từ điển sẵn sàng: ${m.size.toLocaleString('vi-VN')} từ.`;
-    if($('q').value.trim())run();else{if(filter==='rand'||filter.startsWith('hsk'))render();card()}
+    if($('q').value.trim())run();else{if(filter==='full'||filter.startsWith('hsk'))render();card()}
   }catch{$('msg').textContent='Không tải được từ điển. Trang cần được mở từ link web, có file dict.txt đi kèm.'}
 }
 load();
